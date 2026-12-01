@@ -358,6 +358,31 @@ export default {
   },
 
   // Common
+  purchaseOrder: {
+    createButton: '発注書を作成',
+    viewButton: '発注書を表示',
+    createTitle: '発注書の作成',
+    viewTitle: '発注書',
+    item: '品目',
+    shortage: '不足数',
+    units: '個',
+    supplier: '仕入先',
+    quantity: '数量',
+    unitCost: '単価 (USD)',
+    expectedDelivery: '納品予定日',
+    notes: '備考',
+    notesPlaceholder: '仕入先への備考(任意)',
+    total: '合計',
+    poNumber: '発注書番号',
+    status: 'ステータス',
+    createdDate: '作成日',
+    submit: '発注書を作成',
+    submitting: '作成中...',
+    loadError: '発注書の読み込みに失敗しました',
+    createError: '発注書の作成に失敗しました',
+    validationError: '仕入先、0より大きい数量と単価、納品予定日を入力してください。'
+  },
+
   common: {
     loading: '読み込み中...',
     error: 'エラー',

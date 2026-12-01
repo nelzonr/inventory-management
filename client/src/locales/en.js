@@ -358,6 +358,31 @@ export default {
   },
 
   // Common
+  purchaseOrder: {
+    createButton: 'Create PO',
+    viewButton: 'View PO',
+    createTitle: 'Create Purchase Order',
+    viewTitle: 'Purchase Order',
+    item: 'Item',
+    shortage: 'Shortage',
+    units: 'units',
+    supplier: 'Supplier',
+    quantity: 'Quantity',
+    unitCost: 'Unit Cost (USD)',
+    expectedDelivery: 'Expected Delivery Date',
+    notes: 'Notes',
+    notesPlaceholder: 'Optional notes for the supplier',
+    total: 'Total',
+    poNumber: 'PO Number',
+    status: 'Status',
+    createdDate: 'Created',
+    submit: 'Create Purchase Order',
+    submitting: 'Creating...',
+    loadError: 'Failed to load purchase order',
+    createError: 'Failed to create purchase order',
+    validationError: 'Enter a supplier, a quantity above 0, a unit cost above 0 and a delivery date.'
+  },
+
   common: {
     loading: 'Loading...',
     error: 'Error',
