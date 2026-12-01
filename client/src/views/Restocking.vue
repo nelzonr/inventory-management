@@ -248,15 +248,15 @@ export default {
 
 <style scoped>
 .budget-card {
-  padding: 1.5rem;
-  margin-bottom: 1.5rem;
+  padding: var(--space-6);
+  margin-bottom: var(--space-6);
 }
 
 .budget-header {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 1rem;
+  margin-bottom: var(--space-4);
 }
 
 .budget-label {
@@ -283,7 +283,7 @@ export default {
   justify-content: space-between;
   font-size: 0.813rem;
   color: #64748b;
-  margin-top: 0.25rem;
+  margin-top: var(--space-1);
 }
 
 .table-header {
@@ -297,7 +297,7 @@ export default {
   color: white;
   border: none;
   border-radius: 6px;
-  padding: 0.5rem 1.25rem;
+  padding: var(--space-2) var(--space-5);
   font-size: 0.875rem;
   font-weight: 600;
   cursor: pointer;
@@ -317,13 +317,13 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-4);
   background: #d1fae5;
   border: 1px solid #10b981;
   color: #065f46;
   border-radius: 8px;
-  padding: 0.875rem 1.25rem;
-  margin-bottom: 1.5rem;
+  padding: var(--space-3) var(--space-5);
+  margin-bottom: var(--space-6);
   font-size: 0.875rem;
   font-weight: 500;
 }
@@ -336,7 +336,7 @@ export default {
 }
 
 .empty-state {
-  padding: 2rem;
+  padding: var(--space-8);
   text-align: center;
   color: #64748b;
 }
