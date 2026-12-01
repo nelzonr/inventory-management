@@ -1,0 +1,73 @@
+/*
+ * Design tokens. Single source of truth for spacing, layout, color and shape.
+ * Retune the look of the whole app by editing values here.
+ * Palette derived from the existing app: #0f172a (dark/brand), #64748b (muted), #e2e8f0 (border), #2563eb (accent).
+ */
+:root {
+  /* Spacing - 4px base. Use only these for padding, margin and gap. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Layout */
+  --sidebar-width: 240px;
+  --sidebar-width-collapsed: 64px;
+  --topbar-height: 56px;
+  --content-max-width: 1440px;
+  --page-padding: var(--space-8);
+
+  /* Surfaces */
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+  --color-sidebar-bg: #0f172a;
+  --color-sidebar-text: #94a3b8;
+  --color-sidebar-text-active: #ffffff;
+  --color-sidebar-item-hover: rgba(255, 255, 255, 0.06);
+  --color-sidebar-item-active: rgba(255, 255, 255, 0.10);
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+
+  /* Text */
+  --color-text: #0f172a;
+  --color-text-secondary: #475569;
+  --color-text-muted: #64748b;
+
+  /* Accent & status (kept from the existing app) */
+  --color-accent: #2563eb;
+  --color-accent-soft: #eff6ff;
+  --color-success: #059669;
+  --color-warning: #ea580c;
+  --color-danger: #dc2626;
+  --color-info: #2563eb;
+
+  /* Shape */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+
+  /* Type */
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-base: 14px;
+  --font-size-lg: 18px;
+  --font-size-xl: 24px;
+
+  --transition: 180ms ease;
+
+  /* Stacking: content < topbar < sidebar < backdrop (all below modals at 1000+) */
+  --z-topbar: 30;
+  --z-backdrop: 40;
+  --z-sidebar: 50;
+}
+
+@media (max-width: 768px) {
+  :root { --page-padding: var(--space-4); }
+}

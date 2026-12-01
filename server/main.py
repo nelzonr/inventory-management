@@ -1,7 +1,9 @@
-from fastapi import FastAPI, HTTPException
+import math
+from datetime import datetime, timedelta
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from typing import List, Optional
-from pydantic import BaseModel
+from typing import List, Literal, Optional
+from pydantic import BaseModel, Field
 from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
 
 app = FastAPI(title="Factory Inventory Management System")
@@ -89,6 +91,8 @@ class DemandForecast(BaseModel):
     forecasted_demand: int
     trend: str
     period: str
+    unit_cost: float
+    lead_time_days: int
 
 class BacklogItem(BaseModel):
     id: str
@@ -100,6 +104,7 @@ class BacklogItem(BaseModel):
     days_delayed: int
     priority: str
     has_purchase_order: Optional[bool] = False
+    purchase_order_id: Optional[str] = None
 
 class PurchaseOrder(BaseModel):
     id: str
@@ -114,11 +119,118 @@ class PurchaseOrder(BaseModel):
 
 class CreatePurchaseOrderRequest(BaseModel):
     backlog_item_id: str
-    supplier_name: str
-    quantity: int
-    unit_cost: float
+    supplier_name: str = Field(min_length=1)
+    quantity: int = Field(gt=0)
+    unit_cost: float = Field(gt=0, allow_inf_nan=False)
     expected_delivery_date: str
     notes: Optional[str] = None
+
+class Task(BaseModel):
+    id: str
+    title: str
+    priority: str
+    # camelCase to match the shape TasksModal.vue and the mock user tasks use
+    dueDate: str
+    status: str
+
+class CreateTaskRequest(BaseModel):
+    title: str = Field(min_length=1)
+    priority: Literal["high", "medium", "low"] = "medium"
+    dueDate: str
+
+class RestockLine(BaseModel):
+    item_sku: str
+    item_name: str
+    trend: str
+    quantity: int
+    unit_cost: float
+    line_total: float
+    lead_time_days: int
+
+class RestockRecommendation(BaseModel):
+    budget: float
+    lines: List[RestockLine]
+    total_cost: float
+    remaining_budget: float
+    max_budget: float
+
+class CreateRestockOrderRequest(BaseModel):
+    budget: float = Field(gt=0, allow_inf_nan=False)
+
+class RestockOrder(BaseModel):
+    id: str
+    order_number: str
+    created_date: str
+    status: str
+    budget: float
+    lines: List[RestockLine]
+    total_cost: float
+    lead_time_days: int
+    expected_delivery: str
+
+# Restock orders submitted during this server run (in-memory, lost on restart)
+restock_orders: list = []
+
+# Tasks created through the API during this server run (in-memory, lost on restart).
+# IDs are strings ("task-N") so they never collide with the numeric IDs of the
+# mock tasks the client keeps in useAuth.js; App.vue merges both lists.
+tasks: list = []
+task_counter = 0
+
+# Lower value = restocked first. Growing demand is the most urgent to cover.
+TREND_PRIORITY = {"increasing": 0, "stable": 1, "decreasing": 2}
+
+def build_restock_recommendation(forecasts: list, budget: float) -> dict:
+    """Greedily pick demand-gap items that fit within the budget."""
+    # Only items whose forecast exceeds current demand need restocking
+    candidates = [f for f in forecasts if f["forecasted_demand"] - f["current_demand"] > 0]
+
+    # Urgency order: trend first (unknown trends go last), then biggest demand gap
+    candidates.sort(key=lambda f: (
+        TREND_PRIORITY.get(f["trend"], len(TREND_PRIORITY)),
+        -(f["forecasted_demand"] - f["current_demand"]),
+    ))
+
+    max_budget = round(sum(
+        (f["forecasted_demand"] - f["current_demand"]) * f["unit_cost"] for f in candidates
+    ), 2)
+
+    # Work in integer cents: repeated float subtraction drifts (e.g. 4.9999999
+    # instead of 5.00), which would make floor() drop a unit that exactly fits.
+    remaining_cents = math.floor(round(budget * 100, 6))
+    lines = []
+    for f in candidates:
+        gap = f["forecasted_demand"] - f["current_demand"]
+        cost_cents = round(f["unit_cost"] * 100)
+        if cost_cents <= 0:
+            continue  # free/invalid cost would divide by zero; never recommend it
+        # Buy the full gap if affordable; otherwise buy as many units as the
+        # remaining budget allows. We keep scanning afterwards because a cheaper,
+        # lower-priority item may still fit in what is left.
+        quantity = min(gap, remaining_cents // cost_cents)
+        if quantity <= 0:
+            continue
+        line_cents = quantity * cost_cents
+        remaining_cents -= line_cents
+        line_total = line_cents / 100
+        lines.append({
+            "item_sku": f["item_sku"],
+            "item_name": f["item_name"],
+            "trend": f["trend"],
+            "quantity": quantity,
+            "unit_cost": f["unit_cost"],
+            "line_total": line_total,
+            "lead_time_days": f["lead_time_days"],
+        })
+
+    total_cost = round(sum(l["line_total"] for l in lines), 2)
+    return {
+        "budget": budget,
+        "lines": lines,
+        "total_cost": total_cost,
+        "remaining_budget": round(budget - total_cost, 2),
+        "max_budget": max_budget,
+    }
 
 # API endpoints
 @app.get("/")
@@ -174,8 +286,10 @@ def get_backlog():
     for item in backlog_items:
         item_dict = dict(item)
         # Check if this backlog item has a purchase order
-        has_po = any(po["backlog_item_id"] == item["id"] for po in purchase_orders)
-        item_dict["has_purchase_order"] = has_po
+        po = next((po for po in purchase_orders if po["backlog_item_id"] == item["id"]), None)
+        item_dict["has_purchase_order"] = po is not None
+        # Dashboard.vue switches "Create PO" to "View PO" based on this field
+        item_dict["purchase_order_id"] = po["id"] if po else None
         result.append(item_dict)
     return result
 
@@ -303,6 +417,101 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+@app.get("/api/restock/recommendations", response_model=RestockRecommendation)
+def get_restock_recommendations(budget: float = Query(0, ge=0, allow_inf_nan=False)):
+    """Recommend demand-forecast items to restock within the given budget"""
+    return build_restock_recommendation(demand_forecasts, budget)
+
+@app.post("/api/restock-orders", response_model=RestockOrder, status_code=201)
+def create_restock_order(request: CreateRestockOrderRequest):
+    """Submit a restock order for the current recommendation at this budget"""
+    # Recompute server-side instead of trusting client-sent lines, so the
+    # submitted order always matches the recommendation rules and budget.
+    recommendation = build_restock_recommendation(demand_forecasts, request.budget)
+    if not recommendation["lines"]:
+        raise HTTPException(status_code=400, detail="Budget too low to restock any item")
+
+    now = datetime.now()
+    # Items ship together, so the order arrives when the slowest supplier delivers
+    lead_time_days = max(l["lead_time_days"] for l in recommendation["lines"])
+    order_seq = len(restock_orders) + 1
+    order = {
+        "id": f"rst-{order_seq}",
+        "order_number": f"RST-{order_seq:04d}",
+        "created_date": now.isoformat(timespec="seconds"),
+        "status": "Submitted",
+        "budget": request.budget,
+        "lines": recommendation["lines"],
+        "total_cost": recommendation["total_cost"],
+        "lead_time_days": lead_time_days,
+        "expected_delivery": (now + timedelta(days=lead_time_days)).date().isoformat(),
+    }
+    restock_orders.append(order)
+    return order
+
+@app.get("/api/restock-orders", response_model=List[RestockOrder])
+def get_restock_orders():
+    """Get submitted restock orders, newest first"""
+    return list(reversed(restock_orders))
+
+@app.post("/api/purchase-orders", response_model=PurchaseOrder, status_code=201)
+def create_purchase_order(request: CreatePurchaseOrderRequest):
+    """Create a purchase order to cover a backlog item's shortage"""
+    if not any(item["id"] == request.backlog_item_id for item in backlog_items):
+        raise HTTPException(status_code=404, detail="Backlog item not found")
+    # One PO per backlog item: the dashboard only links a single PO to each row
+    if any(po["backlog_item_id"] == request.backlog_item_id for po in purchase_orders):
+        raise HTTPException(status_code=409, detail="Backlog item already has a purchase order")
+
+    po = {
+        "id": f"PO-{len(purchase_orders) + 1:04d}",
+        **request.model_dump(),
+        "status": "Pending",
+        "created_date": datetime.now().isoformat(timespec="seconds"),
+    }
+    purchase_orders.append(po)
+    return po
+
+@app.get("/api/purchase-orders/{backlog_item_id}", response_model=PurchaseOrder)
+def get_purchase_order_by_backlog_item(backlog_item_id: str):
+    """Get the purchase order linked to a backlog item"""
+    po = next((po for po in purchase_orders if po["backlog_item_id"] == backlog_item_id), None)
+    if po is None:
+        raise HTTPException(status_code=404, detail="Purchase order not found")
+    return po
+
+@app.get("/api/tasks", response_model=List[Task])
+def get_tasks():
+    """Get tasks created through the API"""
+    return tasks
+
+@app.post("/api/tasks", response_model=Task, status_code=201)
+def create_task(request: CreateTaskRequest):
+    """Create a pending task"""
+    global task_counter
+    # A counter (not len(tasks)) keeps IDs unique after deletions
+    task_counter += 1
+    task = {"id": f"task-{task_counter}", **request.model_dump(), "status": "pending"}
+    tasks.append(task)
+    return task
+
+@app.delete("/api/tasks/{task_id}", response_model=Task)
+def delete_task(task_id: str):
+    """Delete a task and return it"""
+    for i, task in enumerate(tasks):
+        if task["id"] == task_id:
+            return tasks.pop(i)
+    raise HTTPException(status_code=404, detail="Task not found")
+
+@app.patch("/api/tasks/{task_id}", response_model=Task)
+def toggle_task(task_id: str):
+    """Toggle a task between pending and completed"""
+    for task in tasks:
+        if task["id"] == task_id:
+            task["status"] = "completed" if task["status"] == "pending" else "pending"
+            return task
+    raise HTTPException(status_code=404, detail="Task not found")
 
 if __name__ == "__main__":
     import uvicorn
